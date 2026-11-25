@@ -219,7 +219,7 @@ const ROLES={
   werewolf:{i:'🐺',en:'Werewolf',de:'Werwolf',pen:'Werewolves',pde:'Werwölfe',
     den:'Picks a victim with the pack each night.',dde:'Wählt nachts mit dem Rudel ein Opfer.'},
   angel:{i:'😇',en:'Angel',de:'Engel',
-    den:'Wins if killed in the first night or first vote.',dde:'Gewinnt, wenn er in der ersten Nacht oder Abstimmung stirbt.'},
+    den:'Wins alone if the village votes him out on the first day.',dde:'Gewinnt allein, wenn das Dorf ihn am ersten Tag verbannt.'},
   cupid:{i:'💘',en:'Cupid',de:'Amor',
     den:'Makes two players fall in love.',dde:'Verliebt in der ersten Nacht zwei Personen.'},
   lovers:{i:'❤️',en:'Lovers',de:'Liebende',
@@ -385,13 +385,15 @@ const T={
   qHunter:['Hunter dead – last shot?','Jäger tot – letzter Schuss?'],
   qFox:['Fox loses the gift for good.','Fuchs verliert die Gabe für immer.'],
   qMayor:['Mayor dead – pick a successor.','Bürgermeister tot – Nachfolge wählen.'],
-  qAngel:['Angel died – the Angel wins! 😇','Engel tot – der Engel gewinnt! 😇'],
+  qAngel:['The village voted out the Angel – the Angel wins alone. Game over.','Das Dorf hat den Engel verbannt – der Engel gewinnt allein. Spiel vorbei.'],
   qAngelGone:['Angel survived – now a Villager.','Engel überlebt – jetzt Dorfbewohner.'],
   ok:['ok','ok'],confirmDeath:['confirm death','tod bestätigen'],notNow:['not now','nicht jetzt'],
   shootAt:['Shot: {a}','Schuss auf: {a}'],shoot:['confirm shot','schuss bestätigen'],noShot:['no shot','kein schuss'],skip:['skip','überspringen'],
   condemnQ:['Banish?','Verbannen?'],condemn:['banish','verbannen'],cancel:['cancel','abbrechen'],
   nextNight:['next night','nächste nacht'],
   wolvesAllDead:['All Werewolves are dead – the village wins.','Alle Werwölfe sind tot – das Dorf gewinnt.'],
+  allDead:['Nobody is left alive – nobody wins.','Niemand lebt mehr – niemand gewinnt.'],
+  wolvesWin:['Only Werewolves are left – the Werewolves win.','Nur noch Werwölfe leben – die Werwölfe gewinnen.'],
   villageLost:['The village can no longer win.','Das Dorf kann rechnerisch nicht mehr gewinnen.'],
   loversWin:['Only the Lovers are left – they win.','Nur noch die Verliebten leben – sie gewinnen.'],loversTeam:['Lovers play for themselves','Verliebte spielen für sich'],
   wolfCount:['{a} Werewolves vs. {b} others','{a} Werwölfe gegen {b} andere'],
@@ -586,7 +588,8 @@ function kill(i,cause){
   if(p.role==='hunter')g.queue.push({k:'hunter',i,target:null});
   if(g.model===i&&!g.wild){const w=g.p.findIndex(x=>x.role==='wildchild'&&!x.dead);if(w>=0){g.wild=true;g.queue.push({k:'info',m:'qWild'})}}
   if(p.mayor){p.mayor=false;p.wasMayor=true} // Neuwahl erst am Anfang des nächsten Tages
-  if(p.role==='angel'&&g.night===1&&(g.phase==='night'||cause==='vote')){g.angelWon=true;g.queue.push({k:'info',m:'qAngel'})}
+  // Engel: gewinnt nur, wenn das Dorf ihn am ersten Tag verbannt -> Spiel sofort vorbei (Folgen wie Liebeskummer/Jäger entfallen)
+  if(p.role==='angel'&&g.night===1&&g.phase==='day'&&cause==='vote'){g.angelWon=true;g.queue=[]}
 }
 function computeNight(){
   const g=G(),nd=g.nd,s=slutIdx(),away=slutAway(),V=g.visit;
@@ -1029,12 +1032,17 @@ function winNote(ph){
   const g=G();if(!S.reveal)return '';
   // Solange noch Rollen fehlen (z. B. Werwölfe in Nacht 1 noch nicht angetippt), lässt sich nichts sagen
   const open=r=>Math.max(0,(S.counts[r]||0)-g.p.filter(p=>p.role===r||p.orig===r).length);
+  const alive=g.p.map((_,i)=>i).filter(i=>!g.p[i].dead);
+  if(!alive.length)return `<div class="alert">🪦 ${t('allDead')}</div>`;
   if(open('werewolf')>0)return '';
-  const alive=g.p.map((_,i)=>i).filter(i=>!g.p[i].dead),W=alive.filter(isWolf).length,V=alive.length-W;
+  const W=alive.filter(isWolf).length,V=alive.length-W;
   const lov=g.lovers.length===2&&g.lovers.every(i=>!g.p[i].dead)?g.lovers:[];
   const mixedL=lov.length&&lov.some(isWolf)&&!lov.every(isWolf);
   if(mixedL&&alive.length===2)return `<div class="alert good">❤️ ${t('loversWin')}</div>`;
   if(W===0)return `<div class="alert good">🏆 ${t('wolvesAllDead')}</div>`;
+  // Nur noch Werwölfe (inkl. verwandeltes Wildes Kind) – niemand mehr zu fressen. Ein noch nicht verwandeltes
+  // Wildes Kind oder ein verliebter Dorfbewohner zählt als Nicht-Werwolf, also kein Sieg.
+  if(V===0)return `<div class="alert death">🐺 ${t('wolvesWin')}</div>`;
   const cat=i=>{const r=g.p[i].role;return r==='hunter'?'h':r==='witch'?'wi':r==='slut'?'s':'p'};
   const st={W:0,p:0,h:0,wi:0,s:0,heal:0,poison:0,L:lov.map(i=>isWolf(i)?'w':cat(i)),mayor:'none',ph};
   alive.filter(i=>!lov.includes(i)).forEach(i=>{if(isWolf(i))st.W++;else st[cat(i)]++});
@@ -1180,8 +1188,11 @@ function vQueue(){
 function vDay(){
   const g=G();
   let body='';
+  if(g.angelWon){ // Engel verbannt: Spiel vorbei
+    const ann=`<div class="ann"><div class="ai">😇</div><h2>${t('qAngel')}</h2></div>`;
+    return shell(ann,'',nav(`<button class="nextb" data-a="askNew">${t('newGame')}</button>`),true);
+  }
   body+=winNote((g.today||[]).some(i=>g.p[i].cause==='vote')?'night':'day');
-  if(g.angelWon&&g.night===1)body+=`<div class="alert good">😇 ${t('qAngel')}</div>`;
   const cur=curMode(),nm=needMayor();
   const deaths=g.today&&g.today.length?`<div class="sec">${t('deadToday')}</div><div class="vlist">${g.today.map(i=>deathRow(i,g.p[i].cause?t('c_'+g.p[i].cause):'')).join('')}</div>`:'';
   const nN=(g.today||[]).filter(i=>g.p[i].cause!=='vote').length;
