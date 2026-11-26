@@ -237,7 +237,7 @@ const ROLES={
   sisters:{i:'👭',en:'Sister',de:'Schwester',pen:'Two Sisters',pde:'Zwei Schwestern',
     den:'Two cards. Villagers who know each other from the first night.',dde:'Zwei Karten. Dorfbewohnerinnen, die sich ab der ersten Nacht kennen.'},
   slut:{i:'💋',en:'Slut',de:'Dirne',
-    den:'Visits someone at night. Dies too if the Werewolves attack her host.',dde:'Besucht nachts jemanden. Stirbt mit, wenn die Werwölfe den Gastgeber angreifen.'},
+    den:'Visits someone at night. Dies if the Werewolves attack her host (healing saves both) or the host is a Werewolf.',dde:'Besucht nachts jemanden. Stirbt, wenn die Werwölfe den Gastgeber angreifen (Heiltrank rettet beide) oder der Gastgeber ein Werwolf ist.'},
   mayor:{i:'👑',en:'Mayor',de:'Bürgermeister',
     den:'Elected by the village. Vote counts double.',dde:'Vom Dorf gewählt. Stimme zählt doppelt.'}
 };
@@ -358,6 +358,7 @@ const T={
   skipMayor:['continue without mayor','ohne bürgermeister weiter'],
   later:['later','später'],
   slutPoisonSafe:['Slut is visiting – she survives.','Dirne zu Besuch – sie überlebt.'],
+  slutAtWolf:['Slut visits a Werewolf – she gets eaten.','Dirne besucht einen Werwolf – sie wird gefressen.'],
   slutHit:['Slut is visiting – she dies too.','Dirne zu Besuch – sie stirbt mit.'],
   slutHomeEmpty:['Slut not home – attack fails.','Dirne nicht zu Hause – Angriff ins Leere.'],
   seerPick:['Tap a player to see if they are good or a Werewolf.','Tippe eine Person an: gut oder Werwolf?'],
@@ -373,13 +374,13 @@ const T={
   startDay:['start the day','tag beginnen'],deadToday:['died since nightfall','seit der nacht gestorben'],
   resolveTitle:['tonight’s victims','die opfer der nacht'],noDeaths:['Nobody dies.','Niemand stirbt.'],
   confirmDeaths:['confirm deaths','tode bestätigen'],
-  c_wolf:['werewolves','werwölfe'],c_poison:['poison','gift'],c_slutVisit:['visit','besuch'],
+  c_wolf:['werewolves','werwölfe'],c_poison:['poison','gift'],c_slutVisit:['visit','besuch'],c_slutWolf:['visited a werewolf','bei werwolf zu besuch'],
   c_heartbreak:['heartbreak','liebeskummer'],c_hunter:['hunter','jäger'],c_vote:['vote','abstimmung'],c_manual:['manual','manuell'],
   n_healed:['{a} saved by the potion.','{a} vom Heiltrank gerettet.'],
   n_healWasted:['Healing had no effect.','Heiltrank ohne Wirkung.'],
   n_poisonWasted:['Slut not home – poison wasted.','Dirne nicht zu Hause – Gift verpufft.'],
   n_slutHomeEmpty:['Slut not home – attack fails.','Dirne nicht zu Hause – Angriff ins Leere.'],
-  n_slutStill:['Slut dies anyway (house rule).','Dirne stirbt trotzdem (Hausregel).'],
+  n_slutSaved:['Healing potion saves the Slut too.','Heiltrank rettet auch die Dirne.'],
   qLover:['Heartbreak – {a} dies too.','Liebeskummer – {a} stirbt mit.'],
   qWild:['Role model dead – Wild Child becomes a Werewolf.','Vorbild tot – wildes Kind wird Werwolf.'],
   qHunter:['Hunter dead – last shot?','Jäger tot – letzter Schuss?'],
@@ -599,9 +600,11 @@ function computeNight(){
     if(away&&nd.wolf===s){notes.push(['n_slutHomeEmpty']);if(nd.heal)notes.push(['n_healWasted'])}
     else{
       if(nd.heal)notes.push(['n_healed',plabel(nd.wolf)]);else add(nd.wolf,'wolf');
-      if(away&&nd.wolf===V){add(s,'slutVisit');if(nd.heal)notes.push(['n_slutStill'])}
+      if(away&&nd.wolf===V){if(nd.heal)notes.push(['n_slutSaved']);else add(s,'slutVisit')} // Heiltrank rettet Gastgeber und Dirne
     }
   }
+  // Dirne besucht einen Werwolf (auch verwandeltes Wildes Kind) -> wird gefressen; der Heiltrank wirkt nur aufs Werwolf-Opfer
+  if(away&&isWolf(V))add(s,'slutWolf');
   if(nd.poison!=null){
     if(away&&nd.poison===s)notes.push(['n_poisonWasted']);
     else add(nd.poison,'poison'); // Regel: vergiftet die Hexe den Gastgeber, überlebt die Dirne
@@ -721,7 +724,7 @@ function condemn(){
 }
 function qAction(kind){
   const g=G(),q=g.queue[0];if(!q)return;
-  if(kind==='ok')return commit(t('L_q'),()=>{g.queue.shift()});
+  if(kind==='ok'){if(q.k==='lover')return;return commit(t('L_q'),()=>{g.queue.shift()})}
   if(kind==='loverDie')return commit(t('L_dead'),()=>{g.queue.shift();kill(q.i,'heartbreak')});
   if(kind==='shoot'){if(q.target==null)return;return commit(t('L_shot'),()=>{g.queue.shift();kill(q.target,'hunter')})}
 }
@@ -1122,11 +1125,13 @@ function vPanel(){
       case 'wildchild':
         if(g.model!=null)body+=`<div class="alert good">⭐ ${esc(t('modelIs',{a:plabel(g.model)}))}</div>`;break;
       case 'slut':
-        body+=g.visit!=null?`<div class="alert good">💋 ${esc(t('visitIs',{a:plabel(g.visit)}))}</div>`:`<div class="hint">💋 ${t('visitHome')}</div>`;break;
+        body+=g.visit!=null?`<div class="alert good">💋 ${esc(t('visitIs',{a:plabel(g.visit)}))}</div>`:`<div class="hint">💋 ${t('visitHome')}</div>`;
+        if(slutAway()&&isWolf(g.visit))body+=`<div class="alert death">🐺 ${t('slutAtWolf')}</div>`;break;
       case 'werewolf':
         if(nd.wolf!=null)body+=`<div class="alert ${slutAway()&&nd.wolf===slutIdx()?'':'death'}">🐾 ${esc(t('victimIs',{a:plabel(nd.wolf)}))}</div>`;
         if(nd.wolf!=null&&slutAway()&&nd.wolf===g.visit)body+=`<div class="alert death">💋 ${t('slutHit')}</div>`;
         if(nd.wolf!=null&&slutAway()&&nd.wolf===slutIdx())body+=`<div class="alert info">💋 ${t('slutHomeEmpty')}</div>`;
+        if(slutAway()&&isWolf(g.visit))body+=`<div class="alert death">🐺 ${t('slutAtWolf')}</div>`;
         break;
       case 'fox':
         if(!g.fox){body+=`<div class="big-result"><span class="bi">🚫</span><div><b>${t('foxNoGift')}</b><div class="hint">${t('foxNoGiftHint')}</div></div></div>`;ms=[];break}
@@ -1139,8 +1144,9 @@ function vPanel(){
         const healAvail=g.witch.heal,poisAvail=g.witch.poison;
         const attackFails=nd.wolf!=null&&slutAway()&&nd.wolf===slutIdx();
         body+=nd.wolf!=null?`<div class="alert ${attackFails?'':'death'}">🐾 ${esc(t('witchSees',{a:plabel(nd.wolf)}))}</div>`:'';  // "Niemand wurde angegriffen" steht schon im Satz oben
-        if(nd.wolf!=null&&slutAway()&&nd.wolf===g.visit)body+=`<div class="alert death">💋 ${t('slutHit')}</div>`;
+        if(nd.wolf!=null&&slutAway()&&nd.wolf===g.visit)body+=nd.heal?`<div class="alert good">💋 ${t('n_slutSaved')}</div>`:`<div class="alert death">💋 ${t('slutHit')}</div>`;
         if(attackFails)body+=`<div class="hint">💋 ${t('slutHomeEmpty')}</div>`;
+        if(slutAway()&&isWolf(g.visit))body+=`<div class="alert death">🐺 ${t('slutAtWolf')}</div>`;
         const canHeal=healAvail&&nd.wolf!=null&&!attackFails;
         const healSub=!healAvail?t('used'):!canHeal?t('noVictimShort'):'';
         const pMode=curMode()==='poison',pSet=nd.poison!=null;
@@ -1173,7 +1179,7 @@ function vQueue(){
     btns=`<button class="nextb" data-a="q" data-v="ok">${t('ok')}</button>`;
   }else if(q.k==='lover'){
     ann=`<div class="ann"><div class="ai">💔</div><h2>${esc(t('qLover',{a:plabel(q.i)}))}</h2></div>`;
-    btns=`<button class="back" data-a="q" data-v="ok">${t('notNow')}</button><button class="nextb red" data-a="q" data-v="loverDie">${t('confirmDeath')}</button>`;
+    btns=`<button class="nextb red" data-a="q" data-v="loverDie">${t('confirmDeath')}</button>`; // Liebeskummer ist Pflicht – Vertippen per Rückgängig
   }else if(q.k==='hunter'){
     ann=`<div class="ann"><div class="ai">🏹</div><h2>${t('qHunter')}</h2></div>`;
     body=q.target!=null?`<div class="alert death">🎯 ${esc(t('shootAt',{a:plabel(q.target)}))}</div>`:`<div class="hint">${t('h_hunter')}</div>`;
