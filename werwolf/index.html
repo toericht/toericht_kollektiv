@@ -378,7 +378,6 @@ const T={
   c_heartbreak:['heartbreak','liebeskummer'],c_hunter:['hunter','jäger'],c_vote:['vote','abstimmung'],c_manual:['manual','manuell'],
   n_healed:['{a} saved by the potion.','{a} vom Heiltrank gerettet.'],
   n_healWasted:['Healing had no effect.','Heiltrank ohne Wirkung.'],
-  n_poisonWasted:['Slut not home – poison wasted.','Dirne nicht zu Hause – Gift verpufft.'],
   n_slutHomeEmpty:['Slut not home – attack fails.','Dirne nicht zu Hause – Angriff ins Leere.'],
   n_slutSaved:['Healing potion saves the Slut too.','Heiltrank rettet auch die Dirne.'],
   qLover:['Heartbreak – {a} dies too.','Liebeskummer – {a} stirbt mit.'],
@@ -605,10 +604,8 @@ function computeNight(){
   }
   // Dirne besucht einen Werwolf (auch verwandeltes Wildes Kind) -> wird gefressen; der Heiltrank wirkt nur aufs Werwolf-Opfer
   if(away&&isWolf(V))add(s,'slutWolf');
-  if(nd.poison!=null){
-    if(away&&nd.poison===s)notes.push(['n_poisonWasted']);
-    else add(nd.poison,'poison'); // Regel: vergiftet die Hexe den Gastgeber, überlebt die Dirne
-  }
+  // Gift trifft die Person, nicht das Haus: die Dirne stirbt auch unterwegs; vergiftet die Hexe den Gastgeber, überlebt die Dirne
+  if(nd.poison!=null)add(nd.poison,'poison');
   return {deaths:[...deaths.entries()].map(([i,c])=>({i,c})),notes};
 }
 
